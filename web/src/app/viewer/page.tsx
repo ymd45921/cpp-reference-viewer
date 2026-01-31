@@ -57,6 +57,103 @@ export default function ViewerPage() {
   const [mobileBarExpanded, setMobileBarExpanded] = useState(false);
   const [mobileTitle, setMobileTitle] = useState<string>("");
   const ENABLE_SEARCH = (process.env.NEXT_PUBLIC_ENABLE_SEARCH as string) !== "false";
+  const [isDarkMode, setIsDarkMode] = useState(false);
+
+  // Track system dark mode preference
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    setIsDarkMode(mq.matches);
+    const handler = (e: MediaQueryListEvent) => setIsDarkMode(e.matches);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
+
+  // Inject dark mode CSS into iframe content
+  function injectDarkModeStyles(doc: Document, enabled: boolean) {
+    const styleId = "__dark_mode_inject__";
+    let styleEl = doc.getElementById(styleId) as HTMLStyleElement | null;
+    if (!enabled) {
+      if (styleEl) styleEl.remove();
+      return;
+    }
+    if (!styleEl) {
+      styleEl = doc.createElement("style");
+      styleEl.id = styleId;
+      doc.head.appendChild(styleEl);
+    }
+    styleEl.textContent = `
+      :root {
+        color-scheme: dark;
+      }
+      html, body {
+        background-color: #1a1a1a !important;
+        color: #e0e0e0 !important;
+      }
+      /* Invert colors for better dark mode while preserving images */
+      img, video, iframe, svg, canvas, picture {
+        filter: none !important;
+      }
+      /* Links */
+      a, a:visited {
+        color: #6db3f2 !important;
+      }
+      a:hover {
+        color: #8fcaff !important;
+      }
+      /* Code blocks */
+      pre, code, .t-example, .source-cpp, .mw-code {
+        background-color: #2d2d2d !important;
+        color: #d4d4d4 !important;
+        border-color: #404040 !important;
+      }
+      /* Tables */
+      table, th, td {
+        border-color: #404040 !important;
+      }
+      th {
+        background-color: #2a2a2a !important;
+        color: #e0e0e0 !important;
+      }
+      tr:nth-child(even) {
+        background-color: #252525 !important;
+      }
+      tr:nth-child(odd) {
+        background-color: #1e1e1e !important;
+      }
+      /* Navigation and boxes */
+      .t-navbar, .mw-headline, .t-dcl, .t-dsc {
+        background-color: #252525 !important;
+        color: #e0e0e0 !important;
+        border-color: #404040 !important;
+      }
+      /* Headers */
+      h1, h2, h3, h4, h5, h6 {
+        color: #e8e8e8 !important;
+      }
+      /* Specific cppreference styles */
+      .t-lines, .t-li {
+        color: #c0c0c0 !important;
+      }
+      .mw-body, .mw-content-ltr, #mw-content-text {
+        background-color: #1a1a1a !important;
+        color: #e0e0e0 !important;
+      }
+      /* Fix any remaining white backgrounds */
+      div, section, article, aside, nav, header, footer, main {
+        background-color: inherit;
+      }
+      /* Template/syntax highlighting adjustments */
+      .t-c, .t-member {
+        color: #ce9178 !important;
+      }
+      .t-type {
+        color: #4ec9b0 !important;
+      }
+      .t-fmtstr {
+        color: #d7ba7d !important;
+      }
+    `;
+  }
 
   function navigate(input: string) {
     const target = isExternalUrl(input) ? input : toWikiUrl(input);
@@ -174,6 +271,8 @@ export default function ViewerPage() {
               { capture: true }
             );
           }
+          // Inject dark mode styles for same-origin content
+          injectDarkModeStyles(doc, isDarkMode);
         }
       } catch {}
       setIsLoading(false);
@@ -187,7 +286,19 @@ export default function ViewerPage() {
     }
     frame.addEventListener("load", onLoad);
     return () => frame.removeEventListener("load", onLoad);
-  }, [iframeRef.current, hist, idx]);
+  }, [iframeRef.current, hist, idx, isDarkMode]);
+
+  // Update iframe dark mode styles when system preference changes
+  useEffect(() => {
+    const frameEl = iframeRef.current;
+    if (!frameEl) return;
+    try {
+      const doc = frameEl.contentDocument;
+      if (doc && doc.head) {
+        injectDarkModeStyles(doc, isDarkMode);
+      }
+    } catch {}
+  }, [isDarkMode]);
 
   async function runSearch() {
     setLoadingSearch(true);
@@ -345,7 +456,7 @@ export default function ViewerPage() {
     return (
       <div key={key}>
         <div
-          className="flex items-center gap-2 px-2 py-1 text-sm hover:bg-zinc-100 cursor-pointer rounded-md select-none"
+          className="flex items-center gap-2 px-2 py-1 text-sm hover:bg-[var(--btn-hover-bg)] cursor-pointer rounded-md select-none"
           style={{ paddingLeft: `${depth * 12 + 8}px` }}
           onClick={() => (isDir ? toggle(key) : node.path ? navigate(node.path) : null)}
         >
@@ -386,9 +497,9 @@ export default function ViewerPage() {
   }
 
   return (
-    <div className="flex h-screen w-full bg-zinc-50">
+    <div className="flex h-screen w-full bg-[var(--background)]">
       <aside
-        className={`hidden md:flex flex-col border-r border-zinc-200 overflow-hidden ${
+        className={`hidden md:flex flex-col border-r border-[var(--btn-border)] overflow-hidden ${
           sidebarOpen ? "opacity-100" : "opacity-0"
         }`}
         style={{ width: sidebarOpen ? sidebarWidth : 0, transition: draggingWidth ? undefined : "width 300ms ease-out, opacity 300ms ease-out" }}
@@ -465,14 +576,14 @@ export default function ViewerPage() {
         )}
         {panel === "search" && ENABLE_SEARCH && (
           <div className="flex-1 overflow-auto pr-1 p-2 space-y-3">
-            <div className="text-xs text-zinc-500">{loadingSearch ? "搜索中…" : results.length ? `共 ${results.length} 条` : ""}</div>
+            <div className="text-xs text-[var(--text-muted)]">{loadingSearch ? "搜索中…" : results.length ? `共 ${results.length} 条` : ""}</div>
             {results.map((r) => (
               <div key={r.path} className="border border-[var(--btn-border)] rounded-[var(--radius)] p-2 hover:bg-[var(--btn-hover-bg)] cursor-pointer" onClick={() => navigate(r.path)}>
                 <div className="flex items-center gap-2 text-sm font-medium">
                   <FileText className="w-4 h-4 shrink-0" />
                   <span className="truncate">{r.title}</span>
                 </div>
-                <div className="text-xs text-zinc-600 line-clamp-3">{r.snippet}</div>
+                <div className="text-xs text-[var(--text-muted)] line-clamp-3">{r.snippet}</div>
               </div>
             ))}
           </div>
@@ -484,12 +595,12 @@ export default function ViewerPage() {
                 {treeResults.map((f) => (
                     <div
                       key={f.path}
-                      className="flex items-center gap-2 px-2 py-1 text-sm hover:bg-zinc-100 cursor-pointer rounded-md select-none"
+                      className="flex items-center gap-2 px-2 py-1 text-sm hover:bg-[var(--btn-hover-bg)] cursor-pointer rounded-md select-none"
                       onClick={() => navigate(f.path)}
                     >
                       <FileText className="w-4 h-4 shrink-0" />
                       <span className="font-medium truncate">{f.name}</span>
-                      <span className="text-xs text-zinc-500 truncate">— {f.path}</span>
+                      <span className="text-xs text-[var(--text-muted)] truncate">— {f.path}</span>
                     </div>
                   ))}
               </div>
@@ -502,7 +613,7 @@ export default function ViewerPage() {
       {sidebarOpen && viewport !== "mobile" && (
         <div
           ref={resizerRef}
-          className="w-1 cursor-col-resize bg-transparent hover:bg-zinc-200 active:bg-zinc-300"
+          className="w-1 cursor-col-resize bg-transparent hover:bg-[var(--btn-hover-bg)] active:bg-[var(--btn-active-bg)]"
           onPointerDown={(e) => {
             setDraggingWidth(true);
             try { (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId); } catch {}
@@ -512,7 +623,7 @@ export default function ViewerPage() {
       )}
       <main className="flex-1 flex flex-col">
         {!(viewport === "mobile" && MOBILE_BOTTOM) && (
-          <div className="flex items-center gap-2 p-2 border-b border-[var(--btn-border)] bg-white">
+          <div className="flex items-center gap-2 p-2 border-b border-[var(--btn-border)] bg-[var(--background)]">
           {!sidebarOpen && viewport !== "mobile" && (
             <button className="px-2 h-[var(--toolbar-height)] rounded-[var(--radius)] border border-[var(--btn-border)] hover:bg-[var(--btn-hover-bg)] active:bg-[var(--btn-active-bg)]" onClick={() => setSidebarOpen(true)} aria-label="展开侧边栏">
               <PanelLeftOpen className="w-4 h-4" />
@@ -551,14 +662,14 @@ export default function ViewerPage() {
             }}
           >
             {isExternalUrl(addr) ? (
-              <ExternalLink className="w-4 h-4 text-zinc-500" />
+              <ExternalLink className="w-4 h-4 text-[var(--text-muted)]" />
             ) : addr.endsWith(".html") ? (
-              <FileText className="w-4 h-4 text-zinc-500 shrink-0" />
+              <FileText className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
             ) : (
-              <FolderIcon className="w-4 h-4 text-zinc-500" />
+              <FolderIcon className="w-4 h-4 text-[var(--text-muted)]" />
             )}
             {!editingAddr && !isExternalUrl(addr) && (
-              <div className="hidden md:flex items-center gap-1 text-xs text-zinc-600 overflow-hidden">
+              <div className="hidden md:flex items-center gap-1 text-xs text-[var(--text-muted)] overflow-hidden">
                 {addr.split("/").filter(Boolean).map((seg, i, arr) => {
                   const p = arr.slice(0, i + 1).join("/");
                   const isLast = i === arr.length - 1;
@@ -601,7 +712,7 @@ export default function ViewerPage() {
                   </button>
                 )}
                 <button
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-[var(--radius)] bg-black text-white hover:bg-zinc-900"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-[var(--radius)] bg-[var(--foreground)] text-[var(--background)] hover:opacity-80"
                   onClick={(e) => { e.stopPropagation(); navigate(addr); }}
                   aria-label="前往"
                 >
@@ -612,7 +723,7 @@ export default function ViewerPage() {
           </div>
           </div>
         )}
-        <div className="relative flex-1 bg-white">
+        <div className="relative flex-1 bg-[var(--background)]">
           <div className="absolute top-0 left-0 h-0.5 bg-blue-500 transition-all" style={{ width: `${progress}%`, opacity: progress > 0 ? 1 : 0 }} />
           <iframe
             ref={iframeRef}
@@ -627,7 +738,7 @@ export default function ViewerPage() {
               onClick={() => setEditingAddr(false)}
             />
           )}
-          {isLoading && <div className="absolute inset-0 bg-white/40 pointer-events-none animate-pulse" />}
+          {isLoading && <div className="absolute inset-0 bg-[var(--background)]/40 pointer-events-none animate-pulse" />}
         </div>
         {viewport === "mobile" && MOBILE_BOTTOM && (
           <div
